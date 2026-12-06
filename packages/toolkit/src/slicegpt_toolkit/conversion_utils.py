@@ -15,6 +15,61 @@ _SLICING_DIM_KEYS = (
     "mlp_output_dimensions",
 )
 
+DTYPE_CHOICES = ("auto", "fp16", "float16", "bf16", "bfloat16", "fp32", "float32")
+_DTYPE_ALIASES: dict[str, tuple[torch.dtype, str]] = {
+    "fp16": (torch.float16, "float16"),
+    "float16": (torch.float16, "float16"),
+    "bf16": (torch.bfloat16, "bfloat16"),
+    "bfloat16": (torch.bfloat16, "bfloat16"),
+    "fp32": (torch.float32, "float32"),
+    "float32": (torch.float32, "float32"),
+}
+_TORCH_DTYPE_NAMES: dict[torch.dtype, str] = {
+    torch.float16: "float16",
+    torch.bfloat16: "bfloat16",
+    torch.float32: "float32",
+}
+
+
+def resolve_target_dtype(
+    requested: str,
+    state: Mapping[str, object],
+    expected: set[str],
+    base_config: Mapping[str, object],
+) -> tuple[torch.dtype, str]:
+    """Resolve the output checkpoint dtype and canonical HF ``torch_dtype`` name.
+
+    When ``requested`` is ``"auto"``, preserve the uniform dtype of the sliced
+    tensors (``float16``, ``bfloat16``, or ``float32``) so BF16/FP32 runs are
+    not silently downcast to FP16.  If the state dict mixes dtypes or uses an
+    unsupported dtype, fall back to ``base_config``'s ``torch_dtype``/``dtype``.
+    """
+    normalized = requested.lower()
+    if normalized != "auto":
+        if normalized not in _DTYPE_ALIASES:
+            raise ValueError(
+                f"Unsupported --dtype {requested!r}; expected one of {DTYPE_CHOICES}"
+            )
+        return _DTYPE_ALIASES[normalized]
+
+    state_dtypes = {
+        tensor.dtype for name in expected if torch.is_tensor(tensor := state.get(name))
+    }
+    if len(state_dtypes) == 1:
+        sole_dtype = next(iter(state_dtypes))
+        if sole_dtype in _TORCH_DTYPE_NAMES:
+            return sole_dtype, _TORCH_DTYPE_NAMES[sole_dtype]
+
+    base_dtype = base_config.get("torch_dtype") or base_config.get("dtype")
+    if isinstance(base_dtype, str) and base_dtype.lower() in _DTYPE_ALIASES:
+        return _DTYPE_ALIASES[base_dtype.lower()]
+
+    raise ValueError(
+        "Cannot infer a supported artifact dtype from sliced tensors "
+        f"({sorted(str(dt) for dt in state_dtypes)}) or base config "
+        f"({base_dtype!r}); pass --dtype explicitly"
+    )
+
 
 def _integer(value: object, *, index: bool = False) -> int:
     if type(value) is int:
