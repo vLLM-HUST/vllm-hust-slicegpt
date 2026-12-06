@@ -69,6 +69,21 @@ It validates the artifact, runs real generation and records front-end evidence.
 It explicitly records `runtime_effective: null`; the front-end PID is not worker
 observer evidence. Adjust the memory fraction to the dedicated test device.
 
+To exercise serving gates 1, 2, 5 (disable, saved-configuration rollback, forget,
+and optional wheel uninstall/reinstall) and 6 (schema/host/execution/corruption/
+ownership rejections) in isolated Manager config state on a prepared host:
+
+```bash
+python scripts/check_serving_gates.py \
+  --dense-model "$DENSE_MODEL_DIR" \
+  --sliced-model "$MODEL_DIR" \
+  --output artifacts/serving-gates.json
+```
+
+Pass `--expect-ascend-plugin` on Ascend hosts and `--allow-uninstall --wheel-path <whl>`
+to include the wheel uninstall/reinstall recovery step. `runtime_effective` remains
+`null` until gate 4 is delivered.
+
 ## Rollback and uninstall
 
 Keep the previously accepted wheels, their checksums, the corresponding model
