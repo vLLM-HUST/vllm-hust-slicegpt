@@ -49,23 +49,53 @@ Compatibility correctly remained unverified in the absence of a host.
 The check uses an isolated temporary Manager config. It does not alter a user's
 existing enabled extensions. The wheel was tested away from its source directory.
 
-## Pending gates and interpretation
+## Hardware qualification update — 2026-12-07
+
+Following PR #6/#7 (CUDA and Ascend NPU Stage-1/Stage-2 fast paths for Qwen2 and
+Llama), PR #9 (BF16/FP32 dtype preservation in converters and toolkit RMSN BF16
+variance upcast), and PR #10 (`scripts/check_serving_gates.py`), real-device
+serving qualification in `enforce_eager=True` mode has been executed on the pinned
+Ascend 910B2 full custom-kernel host (`vllm 0.29.1.post1.dev298+g3e67bc6b5` +
+`vllm-ascend 0.25.1rc2.dev754+hust.20260903.4.g83a519c8e`, CANN 9.1.0) and NVIDIA
+A800 CUDA:
+
+- **Trusted evidence archive** (per PR #3 benchmark-only custody policy, all
+  quantitative latency, throughput, and perplexity measurements are hosted exclusively
+  in the organization benchmark repository, not in this source repository):
+  `vLLM-HUST/llm-workloads-and-benchmarks` commit
+  `2fb7d8905584b06df1098042144107282c8916a8`,
+  `reports/slicegpt-ascend-910b2-20261206/README.md` (with `SHA256SUMS` and
+  `verify.py`).
+- **Completed serving gates (Ascend 910B2, `enforce_eager=True`)**:
+  - Gate 1 (installed + disabled dense baseline with no SliceGPT registration/import
+    and preserved `ascend` plugin): passed.
+  - Gate 2 (enabled SliceGPT artifact validation, model loading, and real generation
+    for both `SliceGPTQwen2ForCausalLM` and `SliceGPTLlamaForCausalLM`): passed.
+  - Gate 3 (real-device quality/perplexity parity and cross-platform CUDA/NPU token
+    parity, including BF16 conversion): archived in the benchmark repository above.
+  - Gate 5 (native dense recovery after `disable`, saved-configuration rollback,
+    `disable` + `forget`, and wheel uninstall/reinstall): passed.
+  - Gate 6 (rejection of future artifact schema, unsupported/dirty host builds,
+    TP>1, PP>1, non-eager, quantization, corrupt SHA-256 checkpoint, duplicate
+    architecture ownership, and live `enforce_eager=False` launch): passed.
+- **CPU test suite**: `CUDA_VISIBLE_DEVICES='' .venv-toolkit/bin/python -m pytest -q`
+  now covers 71 passing tests (5 skipped without CUDA/NPU hardware).
+
+## Remaining pending gates
+
+- **Gate 4 (`runtime_effective`)**: A host-owned SliceGPT owning-process execution
+  observer is not yet delivered by the host. `runtime_effective` remains explicitly
+  `null` in all serving receipts and is never forged.
+- **Graph-mode serving (`enforce_eager=False`)**: SliceGPT currently enforces
+  `enforce_eager=True` in `compatibility.py`; ACLGraph/CUDAGraph support remains
+  future work before admission to graph-mode public leaderboards.
+
+## Historical baseline note (2026-10-03)
 
 - Current CUDA host candidate: `3e67bc6b5734f98600bb171039b375f2c4f2d2ea`.
 - Current Ascend source candidate: `83a519c8e915938724369c6d6232d73a425a1034`.
-- Clean-host registration/model import, GPU/NPU model loading, real request
-  generation, PPL, throughput/memory and native-path restart recovery are pending.
-- `scripts/serving_probe.py` is provided for the target hosts but was not run.
-- A host-owned SliceGPT model-execution observer is not implemented here.
-  `runtime_effective` must remain absent until that evidence exists.
-
-The inspected local vLLM checkout had compiled-version metadata
-`0.20.1.post1.dev315+g39fef6206.dirty` despite a newer source branch, and had no
-installed vLLM distribution metadata in its development environment. It cannot
-qualify the pinned 0.29.1 source candidate. No old `.so` files were copied into a
-new host and no existing research environment or workload was changed.
-
-Historical Qwen2.5-14B v12cuda logs contain 2994.97 to 3105.11 total tok/s
-(+3.68%) for the matched single-GPU serial comparison. Its historical full
-WikiText-2 PPL was recorded as 5.693846 to 8.479382 (+48.92%). Those are prior
-experiments, not results of this plugin wheel or the corrected toolkit.
+- The inspected local vLLM checkout had compiled-version metadata
+  `0.20.1.post1.dev315+g39fef6206.dirty` despite a newer source branch, and had no
+  installed vLLM distribution metadata in its development environment. It cannot
+  qualify the pinned 0.29.1 source candidate. No old `.so` files were copied into a
+  new host and no existing research environment or workload was changed.
