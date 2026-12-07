@@ -83,7 +83,8 @@ export DATASET_LICENSE=REPLACE_WITH_DATASET_LICENSE_ID_OR_URL
 ```
 
 Llama 使用相同构造流程和 `slicegpt-convert-llama`。中间文件名为
-`<model 名称>_<sparsity>.pt`；转换使用 `weights_only=True`。
+`<model 名称>_<sparsity>.pt`；转换使用 `weights_only=True`，默认 `--dtype auto`
+保留切片权重精度（`float16`/`bfloat16`/`float32`，必要时可用 `--dtype` 显式指定）。
 正式产物为 safetensors，不执行模型目录的 Python 代码。输出目录必须不存在，
 通过验证后才原子发布。校准记录保存 dataset revision/license/fingerprint 和采样参数。
 未提供 `--calibration-record` 时明确记录 `not-recorded`，不补造实验记录。

@@ -19,9 +19,11 @@ from vllm_hust_slicegpt.artifact import seal_directory
 from vllm_hust_slicegpt.artifact_cli import add_provenance_arguments, calibration_record
 
 from .conversion_utils import (
+    DTYPE_CHOICES,
     expected_state_names,
     infer_attention_head_dim,
     normalize_slicing_conf,
+    resolve_target_dtype,
     validate_shape,
     validate_state_keys,
 )
@@ -40,6 +42,15 @@ def parse_args():
     )
     p.add_argument(
         "--out-dir", required=True, help="Output dir for the vLLM checkpoint"
+    )
+    p.add_argument(
+        "--dtype",
+        choices=DTYPE_CHOICES,
+        default="auto",
+        help=(
+            "Output weight dtype. 'auto' preserves the sliced checkpoint dtype "
+            "(float16/bfloat16/float32) with fallback to the base model torch_dtype."
+        ),
     )
     add_provenance_arguments(p)
     return p.parse_args()
@@ -63,7 +74,11 @@ def convert(args, out_dir):
     vocab = int(base_config["vocab_size"])
 
     sc = normalize_slicing_conf(raw_conf, num_layers)
-    validate_state_keys(state, expected_state_names(num_layers, attention_bias=True))
+    expected = expected_state_names(num_layers, attention_bias=True)
+    validate_state_keys(state, expected)
+    target_dtype, target_dtype_name = resolve_target_dtype(
+        getattr(args, "dtype", "auto"), state, expected, base_config
+    )
     q0 = state["model.layers.0.self_attn.q_proj.weight"]
     attn_head_dim = infer_attention_head_dim(q0, num_heads)
     sc["attn_head_dim"] = attn_head_dim
@@ -71,7 +86,8 @@ def convert(args, out_dir):
         "slicing_config: "
         f"embedding_dim={sc['embedding_dim']} "
         f"final_norm_dim={sc['final_norm_dim']} "
-        f"attn_head_dim={attn_head_dim}"
+        f"attn_head_dim={attn_head_dim} "
+        f"dtype={target_dtype_name}"
     )
 
     out_tensors: dict[str, torch.Tensor] = {}
@@ -80,7 +96,7 @@ def convert(args, out_dir):
 
     def put(name, t, expected_shape: tuple[int, ...]):
         validate_shape(name, t, expected_shape)
-        out_tensors[name] = t.to(torch.float16).contiguous()
+        out_tensors[name] = t.to(target_dtype).contiguous()
 
     put(
         "model.embed_tokens.weight",
@@ -159,7 +175,8 @@ def convert(args, out_dir):
     new_config["hidden_size"] = sc["embedding_dim"]
     new_config["head_dim"] = attn_head_dim
     new_config["tie_word_embeddings"] = False
-    new_config["torch_dtype"] = "float16"
+    new_config["torch_dtype"] = target_dtype_name
+    new_config.pop("dtype", None)
     new_config["slicing_config"] = sc
 
     (out_dir / "config.json").write_text(json.dumps(new_config, indent=2))
