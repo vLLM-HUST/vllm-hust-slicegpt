@@ -3,10 +3,9 @@
 SliceGPT 离线工具链与按需启用的 vLLM 模型插件，包含 Llama 和 Qwen2/Qwen2.5
 实现。作者、上游代码及 legacy PR/commit 见 [PROVENANCE.md](PROVENANCE.md)。
 
-**状态：实验性迁移版本，尚未完成新宿主 CUDA/NPU serving 验收。**
+**状态：已完成独立候选宿主上的 CUDA（A800）与昇腾 910B2 `enforce_eager=True` 实机验收（Gate 1/2/3/5/6），尚未集成进 `vllm-hust-engine` R11 集合版。**
 两个 wheel 可独立安装；Runtime 带 ECPA 0.3 静态 Bundle，安装后默认不注册模型。
-本版本不宣称 `runtime_effective`、质量或性能已通过新宿主验证。
-已运行检查及限制见 [验证记录](docs/validation.md)。
+Gate 4 宿主观测点（`runtime_effective`）与图模式（`enforce_eager=False`）仍待推进；定量性能与精度证据按组织托管规则统一存放在 benchmark 仓库，详见 [验证记录](docs/validation.md) 与 [实测报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/2fb7d8905584b06df1098042144107282c8916a8/reports/slicegpt-ascend-910b2-20261206/README.md)。
 
 ## 包与兼容边界
 
@@ -19,11 +18,18 @@ Toolkit 依赖轻量 Runtime wheel 以共用产物格式，但不安装 vLLM。
 Toolkit 和 serving 使用独立环境，避免 Transformers 版本冲突。
 静态发现和包导入均不加载模型或初始化设备。
 
-代码审查候选宿主固定为 vLLM-HUST `3e67bc6b5734f98600bb171039b375f2c4f2d2ea`，
-对应 `0.29.1.post1.dev298+g3e67bc6b5` 干净构建。
+代码审查与独立验收宿主固定为 vLLM-HUST `3e67bc6b5734f98600bb171039b375f2c4f2d2ea`
+（对应 `0.29.1.post1.dev298+g3e67bc6b5` 干净构建）及 vLLM-Ascend
+`83a519c8e915938724369c6d6232d73a425a1034`。
 Manifest 固定 public version；入口另检查 commit 后缀，拒绝未知、dirty、
 官方同名版本以及旧宿主内置 SliceGPT 的重复注册。版本匹配不是硬件实测承诺。
-当前运行模式限制为 **TP=1、PP=1、eager、未量化权重**。
+当前运行模式限制为 **TP=1、PP=1、eager、未量化权重**，适用模型为稠密架构的
+Llama 与 Qwen2/Qwen2.5。
+
+与 `vllm-hust-engine` R11 集合版（`2026.11.26.11`，主打 Qwen3.5-35B-A3B BF16 TP2 FULL 图，
+底座固定为 `vllm 0.28.1.post1.dev143+gf18cf803c` 与 `vllm-ascend g74f0c0a27`）的关系：
+本插件当前作为独立单卡稠密模型剪枝 MOD 维护，未并入 R11 默认集成栈；直接安装进
+R11 环境会被 `compatibility.py` 主动拒绝，避免未验证的跨底座静默运行。
 
 ## 构建和安装
 
@@ -145,7 +151,10 @@ Qwen2 与 Llama 在 NPU 上默认对 TP=1 未量化 ND 权重启用预转置直�
 `SLICEGPT_NPU_NATIVE_ROPE=1` 可退回 `forward_native`），并在模型自有 eager `Attention` 实例上
 设置 `use_direct_call=True`（`SLICEGPT_NPU_DIRECT_ATTN=0` 可退回 custom-op 路径）。
 NPU 入口要求 Ascend distribution version 包含该候选 commit 的干净 `g<sha>` 后缀；
-不可追溯的版本拒绝运行。仍须真实 NPU 验证。
+不可追溯的版本拒绝运行。已在昇腾 910B2 完整自定义算子栈与 NVIDIA A800 上完成
+`enforce_eager=True` 实机验收（Gate 1/2/3/5/6），完整定量证据见
+[验证记录](docs/validation.md) 与
+[benchmark 实测报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/2fb7d8905584b06df1098042144107282c8916a8/reports/slicegpt-ascend-910b2-20261206/README.md)。
 
 插件不自行发送 `runtime_effective`。当前 general-plugin loader 的
 `discovered/resolved/invoked` 只证明加载生命周期。完整验收需要宿主在实际执行
