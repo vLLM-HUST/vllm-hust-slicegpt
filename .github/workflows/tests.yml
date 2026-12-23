@@ -23,8 +23,43 @@ jobs:
       - run: .venv/bin/python -m build packages/runtime --outdir dist
       - run: .venv/bin/python -m build packages/toolkit --outdir dist
       - run: uv venv .venv-clean
-      - run: uv pip install --python .venv-clean/bin/python dist/vllm_hust_slicegpt-0.1.0a1-py3-none-any.whl 'vllm-hust-ext @ git+https://github.com/vLLM-HUST/extension-manager.git@98903e416bdb593186b8245fd95180dafde995b9'
-      - run: .venv-clean/bin/python scripts/check_wheel.py
+      - run: uv pip install --python .venv-clean/bin/python dist/vllm_hust_slicegpt-0.1.0a1-py3-none-any.whl
+      - name: Verify clean runtime wheel packaging and disabled import
+        run: |
+          .venv-clean/bin/slicegpt-artifact --help > /dev/null
+          .venv-clean/bin/python - <<'PY'
+          import importlib.metadata
+          import importlib.util
+          import sys
+          from vllm_hust_slicegpt.plugin import register
+
+          assert importlib.util.find_spec("vllm") is None
+          assert importlib.util.find_spec("torch") is None
+          entries = importlib.metadata.entry_points(group="vllm_hust.extension_bundles")
+          matched = [entry for entry in entries if entry.name == "org.vllm-hust.slicegpt"]
+          assert len(matched) == 1
+          register()
+          assert "vllm" not in sys.modules and "torch" not in sys.modules
+          assert not any(n.startswith("vllm_hust_slicegpt.models") for n in sys.modules)
+          print("PASS: clean runtime wheel entrypoints, CLI, and disabled no-injection check")
+          PY
+      - name: Verify extension-manager wheel lifecycle when repository is accessible
+        env:
+          EXTENSION_MANAGER_TOKEN: ${{ secrets.EXTENSION_MANAGER_TOKEN }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          PIN="98903e416bdb593186b8245fd95180dafde995b9"
+          if [ -n "${EXTENSION_MANAGER_TOKEN}" ]; then
+            URL="https://x-access-token:${EXTENSION_MANAGER_TOKEN}@github.com/vLLM-HUST/extension-manager.git"
+          else
+            URL="https://github.com/vLLM-HUST/extension-manager.git"
+          fi
+          if git ls-remote "${URL}" HEAD >/dev/null 2>&1; then
+            uv pip install --python .venv-clean/bin/python "vllm-hust-ext @ git+${URL}@${PIN}"
+            .venv-clean/bin/python scripts/check_wheel.py
+          else
+            echo "::notice::Skipping vllm-hust-ext lifecycle check: vLLM-HUST/extension-manager is private and EXTENSION_MANAGER_TOKEN is not configured."
+          fi
       - run: uv pip uninstall --python .venv-clean/bin/python vllm-hust-slicegpt
       - run: .venv-clean/bin/python -c 'import importlib.util; assert importlib.util.find_spec("vllm_hust_slicegpt") is None'
   toolkit:
