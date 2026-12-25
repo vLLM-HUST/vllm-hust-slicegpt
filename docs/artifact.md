@@ -3,14 +3,25 @@
 ECPA manifest version describes plugin packaging. `slicegpt-artifact/1` describes
 model files; the two versions are independent.
 
-A v1 directory contains `config.json`, exactly one `model.safetensors`, and the
-base tokenizer files. Sharded, quantized, tied-embedding, sliding-window, and
-unknown architecture artifacts are not accepted by v1.
+A v1 directory contains `config.json`, the safetensors weights, and the base
+tokenizer files. `SliceGPTLlamaForCausalLM` and `SliceGPTQwen2ForCausalLM`
+require a single `model.safetensors` file; `SliceGPTQwen3_5ForCausalLM`
+supports either a single `model.safetensors` or sharded
+`model-XXXXX-of-YYYYY.safetensors` files paired with a verified
+`model.safetensors.index.json` weight map. Quantized, tied-embedding,
+sliding-window, and unknown architecture artifacts are not accepted by v1.
 
-The config uses `model_type=llama` or `qwen2` and the explicit
-`SliceGPTLlamaForCausalLM` or `SliceGPTQwen2ForCausalLM` architecture. There is no
-`auto_map`: Transformers supplies the config class, while vLLM uses the plugin
-model. Loading the weights into a dense Transformers model is not supported.
+The config uses `model_type=llama`, `qwen2`, or `qwen3_5_text` and the explicit
+`SliceGPTLlamaForCausalLM`, `SliceGPTQwen2ForCausalLM`, or
+`SliceGPTQwen3_5ForCausalLM` architecture. For `qwen3_5_text` (Qwen3.5/3.6/3.8
+dense hybrid models), `layer_types` declares per-layer `linear_attention`
+(Gated DeltaNet) and `full_attention` (gated GQA with QK-RMSNorm) blocks,
+`head_dim` may be decoupled from `original_hidden_size`, and GDN state
+parameters (`linear_attn.A_log`, `linear_attn.dt_bias`,
+`linear_attn.norm.weight`) may retain `float32` precision inside `float16` or
+`bfloat16` checkpoints. There is no `auto_map`: Transformers supplies the
+config class, while vLLM uses the plugin model. Loading the weights into a
+dense Transformers model is not supported.
 
 `slicing_config` contains embedding/final widths, unchanged attention head
 dimension and four complete arrays of per-layer attention/MLP input/output
@@ -22,7 +33,8 @@ widths. `slicegpt_artifact` contains:
 - `base_model`: model id, immutable revision, and model license identifier/URL;
 - `original_hidden_size`: the RMS normalization divisor before slicing;
 - `calibration`: supplied calibration record, or explicit `not-recorded`;
-- `weights`: SHA-256 of `model.safetensors`.
+- `weights`: mapping of each root-level safetensors filename to its SHA-256
+  digest.
 
 Archive the wheel hash and repository commit with each experiment to identify
 the exact converter, in addition to the package version. Calibration records

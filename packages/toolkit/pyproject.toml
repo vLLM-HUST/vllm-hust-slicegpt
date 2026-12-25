@@ -28,6 +28,7 @@ dependencies = [
 slicegpt-compress = "slicegpt_toolkit.run_slicegpt:main"
 slicegpt-convert-llama = "slicegpt_toolkit.convert_slicegpt_to_vllm:main"
 slicegpt-convert-qwen2 = "slicegpt_toolkit.convert_slicegpt_to_vllm_qwen2:main"
+slicegpt-qwen35 = "slicegpt_toolkit.qwen3_5:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/slicegpt", "src/slicegpt_toolkit"]

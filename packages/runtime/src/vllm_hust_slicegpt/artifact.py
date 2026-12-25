@@ -12,7 +12,13 @@ LEGACY_SOURCE_COMMIT = "19b61cb8b95c9e9c2feb3dfab49cb5bc8f2623ee"
 ARCHITECTURES = {
     "SliceGPTLlamaForCausalLM": "llama",
     "SliceGPTQwen2ForCausalLM": "qwen2",
+    "SliceGPTQwen3_5ForCausalLM": "qwen3_5_text",
 }
+_QWEN3_5_FP32_ALLOWED_SUFFIXES = (
+    ".linear_attn.A_log",
+    ".linear_attn.dt_bias",
+    ".linear_attn.norm.weight",
+)
 _DIMS = (
     "attention_input_dims",
     "attention_output_dims",
@@ -86,15 +92,29 @@ def validate_config(config: dict) -> dict[str, tuple[int, ...]]:
             "calibration must be a record (legacy details may be explicitly unavailable)"
         )
     weights = meta["weights"]
-    if not isinstance(weights, dict) or set(weights) != {"model.safetensors"}:
-        raise ArtifactError("Artifact v1 requires exactly model.safetensors")
-    digest = weights["model.safetensors"]
-    if (
-        not isinstance(digest, str)
-        or len(digest) != 64
-        or any(c not in "0123456789abcdef" for c in digest)
-    ):
-        raise ArtifactError("weights requires a SHA-256 digest")
+    if not isinstance(weights, dict) or not weights:
+        raise ArtifactError("weights must map safetensors filenames to SHA-256 digests")
+    weight_names = set(weights)
+    if weight_names != {"model.safetensors"}:
+        if any(
+            not isinstance(name, str)
+            or "/" in name
+            or "\\" in name
+            or not name.endswith(".safetensors")
+            for name in weight_names
+        ):
+            raise ArtifactError(
+                "Artifact v1 weights must be model.safetensors or root-level .safetensors shards"
+            )
+        if config.get("model_type") in {"llama", "qwen2"}:
+            raise ArtifactError("Artifact v1 requires exactly model.safetensors")
+    for name, digest in weights.items():
+        if (
+            not isinstance(digest, str)
+            or len(digest) != 64
+            or any(c not in "0123456789abcdef" for c in digest)
+        ):
+            raise ArtifactError(f"weights[{name!r}] requires a SHA-256 digest")
     architectures = config.get("architectures")
     if (
         not isinstance(architectures, list)
@@ -104,7 +124,9 @@ def validate_config(config: dict) -> dict[str, tuple[int, ...]]:
         raise ArtifactError("Unsupported SliceGPT architecture")
     family = ARCHITECTURES[architectures[0]]
     if config.get("model_type") != family or config.get("auto_map"):
-        raise ArtifactError("Use the canonical llama/qwen2 config without auto_map")
+        raise ArtifactError(
+            "Use the canonical llama/qwen2/qwen3_5_text config without auto_map"
+        )
     if (
         config.get("quantization_config") is not None
         or config.get("tie_word_embeddings") is not False
@@ -119,6 +141,10 @@ def validate_config(config: dict) -> dict[str, tuple[int, ...]]:
         config.get("attention_bias", False) or config.get("mlp_bias", False)
     ):
         raise ArtifactError("Llama attention/MLP bias is unsupported")
+    if family == "qwen3_5_text" and (
+        config.get("attention_bias", False) or config.get("mlp_bias", False)
+    ):
+        raise ArtifactError("Qwen3.5 attention/MLP bias is unsupported")
     eps = config.get("rms_norm_eps")
     if (
         isinstance(eps, bool)
@@ -153,7 +179,9 @@ def validate_config(config: dict) -> dict[str, tuple[int, ...]]:
     embedding = _positive(sc["embedding_dim"], "embedding_dim")
     final = _positive(sc["final_norm_dim"], "final_norm_dim")
     head_dim = _positive(sc["attn_head_dim"], "attn_head_dim")
-    if head_dim % 2 or original != heads * head_dim:
+    if head_dim % 2:
+        raise ArtifactError("attn_head_dim must be an even positive integer")
+    if family != "qwen3_5_text" and original != heads * head_dim:
         raise ArtifactError(
             "Original width and unchanged attention head dimensions disagree"
         )
@@ -165,6 +193,90 @@ def validate_config(config: dict) -> dict[str, tuple[int, ...]]:
         "model.embed_tokens.weight": (vocab, embedding),
         "lm_head.weight": (vocab, final),
     }
+    if family == "qwen3_5_text":
+        layer_types = config.get("layer_types")
+        if (
+            not isinstance(layer_types, list)
+            or len(layer_types) != layers
+            or any(
+                lt not in {"linear_attention", "full_attention"} for lt in layer_types
+            )
+        ):
+            raise ArtifactError(
+                "qwen3_5_text requires layer_types of length num_hidden_layers"
+            )
+        attn_output_gate = config.get("attn_output_gate", True)
+        if not isinstance(attn_output_gate, bool):
+            raise ArtifactError("attn_output_gate must be a boolean")
+        lin_k_heads = _positive(
+            config.get("linear_num_key_heads"), "linear_num_key_heads"
+        )
+        lin_v_heads = _positive(
+            config.get("linear_num_value_heads"), "linear_num_value_heads"
+        )
+        if lin_v_heads % lin_k_heads:
+            raise ArtifactError(
+                "linear_num_value_heads must be divisible by linear_num_key_heads"
+            )
+        lin_k_dim = _positive(config.get("linear_key_head_dim"), "linear_key_head_dim")
+        lin_v_dim = _positive(
+            config.get("linear_value_head_dim"), "linear_value_head_dim"
+        )
+        lin_conv_k = _positive(
+            config.get("linear_conv_kernel_dim"), "linear_conv_kernel_dim"
+        )
+        key_dim = lin_k_heads * lin_k_dim
+        val_dim = lin_v_heads * lin_v_dim
+        conv_dim = 2 * key_dim + val_dim
+        q_out_width = heads * head_dim * (2 if attn_output_gate else 1)
+
+        for i in range(layers):
+            ai, ao, mi, mo = (sc[key][i] for key in _DIMS)
+            if ao != mi or (i + 1 < layers and mo != sc["attention_input_dims"][i + 1]):
+                raise ArtifactError(
+                    f"Residual dimensions are disconnected at layer {i}"
+                )
+            prefix = f"model.layers.{i}"
+            if layer_types[i] == "linear_attention":
+                shapes.update(
+                    {
+                        f"{prefix}.linear_attn.in_proj_qkv.weight": (conv_dim, ai),
+                        f"{prefix}.linear_attn.in_proj_z.weight": (val_dim, ai),
+                        f"{prefix}.linear_attn.in_proj_b.weight": (lin_v_heads, ai),
+                        f"{prefix}.linear_attn.in_proj_a.weight": (lin_v_heads, ai),
+                        f"{prefix}.linear_attn.conv1d.weight": (
+                            conv_dim,
+                            1,
+                            lin_conv_k,
+                        ),
+                        f"{prefix}.linear_attn.A_log": (lin_v_heads,),
+                        f"{prefix}.linear_attn.dt_bias": (lin_v_heads,),
+                        f"{prefix}.linear_attn.norm.weight": (lin_v_dim,),
+                        f"{prefix}.linear_attn.out_proj.weight": (ao, val_dim),
+                    }
+                )
+            else:
+                shapes.update(
+                    {
+                        f"{prefix}.self_attn.q_proj.weight": (q_out_width, ai),
+                        f"{prefix}.self_attn.k_proj.weight": (kv_heads * head_dim, ai),
+                        f"{prefix}.self_attn.v_proj.weight": (kv_heads * head_dim, ai),
+                        f"{prefix}.self_attn.o_proj.weight": (ao, heads * head_dim),
+                        f"{prefix}.self_attn.q_norm.weight": (head_dim,),
+                        f"{prefix}.self_attn.k_norm.weight": (head_dim,),
+                    }
+                )
+            shapes.update(
+                {
+                    f"{prefix}.mlp.gate_proj.weight": (intermediate, mi),
+                    f"{prefix}.mlp.up_proj.weight": (intermediate, mi),
+                    f"{prefix}.mlp.down_proj.weight": (mo, intermediate),
+                    f"{prefix}.attn_shortcut_Q": (ai, ao),
+                    f"{prefix}.mlp_shortcut_Q": (mi, mo),
+                }
+            )
+        return shapes
+
     for i in range(layers):
         ai, ao, mi, mo = (sc[key][i] for key in _DIMS)
         if ao != mi or (i + 1 < layers and mo != sc["attention_input_dims"][i + 1]):
@@ -203,31 +315,64 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _weight_files(path: Path) -> list[Path]:
+    single = path / "model.safetensors"
+    if single.exists():
+        return [single]
+    shards = sorted(path.glob("model-*-of-*.safetensors"))
+    if shards:
+        return shards
+    raise ArtifactError("No model.safetensors or sharded safetensors files found")
+
+
 def validate_directory(path: Path, *, verify_hash: bool = True) -> dict:
     from safetensors import safe_open
 
     config = json.loads((path / "config.json").read_text())
     shapes = validate_config(config)
-    tensor_path = path / "model.safetensors"
-    if (
-        verify_hash
-        and sha256(tensor_path)
-        != config["slicegpt_artifact"]["weights"][tensor_path.name]
-    ):
-        raise ArtifactError("model.safetensors SHA-256 mismatch")
+    weight_digests = config["slicegpt_artifact"]["weights"]
+    family = config.get("model_type")
     expected_dtype = {"float16": "F16", "bfloat16": "BF16", "float32": "F32"}[
         config.get("torch_dtype", config.get("dtype"))
     ]
-    with safe_open(tensor_path, framework="np") as weights:
-        if set(weights.keys()) != set(shapes):
-            raise ArtifactError("Checkpoint has missing or unexpected tensors")
-        for name, shape in shapes.items():
-            tensor = weights.get_slice(name)
-            if (
-                tuple(tensor.get_shape()) != shape
-                or tensor.get_dtype() != expected_dtype
-            ):
-                raise ArtifactError(f"Tensor shape/dtype mismatch: {name}")
+    seen: dict[str, str] = {}
+    for filename, expected_sha in sorted(weight_digests.items()):
+        tensor_path = path / filename
+        if not tensor_path.is_file():
+            raise ArtifactError(f"Missing weight file: {filename}")
+        if verify_hash and sha256(tensor_path) != expected_sha:
+            raise ArtifactError(f"{filename} SHA-256 mismatch")
+        with safe_open(tensor_path, framework="np") as weights:
+            for name in weights.keys():
+                if name in seen:
+                    raise ArtifactError(f"Duplicate tensor across shards: {name}")
+                if name not in shapes:
+                    raise ArtifactError(f"Checkpoint has unexpected tensor: {name}")
+                tensor = weights.get_slice(name)
+                allowed_dtypes = {expected_dtype}
+                if family == "qwen3_5_text" and name.endswith(
+                    _QWEN3_5_FP32_ALLOWED_SUFFIXES
+                ):
+                    allowed_dtypes.add("F32")
+                if (
+                    tuple(tensor.get_shape()) != shapes[name]
+                    or tensor.get_dtype() not in allowed_dtypes
+                ):
+                    raise ArtifactError(f"Tensor shape/dtype mismatch: {name}")
+                seen[name] = filename
+    if set(seen) != set(shapes):
+        raise ArtifactError("Checkpoint has missing or unexpected tensors")
+    if set(weight_digests) != {"model.safetensors"}:
+        index_path = path / "model.safetensors.index.json"
+        if not index_path.is_file():
+            raise ArtifactError(
+                "Sharded artifact requires model.safetensors.index.json"
+            )
+        index_data = json.loads(index_path.read_text())
+        if index_data.get("weight_map") != seen:
+            raise ArtifactError(
+                "model.safetensors.index.json weight_map does not match shards"
+            )
     return config
 
 
@@ -241,6 +386,7 @@ def seal_directory(
     calibration: dict,
 ) -> None:
     config = json.loads((path / "config.json").read_text())
+    files = _weight_files(path)
     config["slicegpt_artifact"] = {
         "schema_version": SCHEMA,
         "producer": {
@@ -255,7 +401,7 @@ def seal_directory(
         },
         "original_hidden_size": original_hidden_size,
         "calibration": calibration,
-        "weights": {"model.safetensors": sha256(path / "model.safetensors")},
+        "weights": {f.name: sha256(f) for f in files},
     }
     validate_config(config)
     temporary = path / ".config.json.tmp"

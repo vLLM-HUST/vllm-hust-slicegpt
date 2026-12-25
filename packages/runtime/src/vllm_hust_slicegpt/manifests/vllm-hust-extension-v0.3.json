@@ -35,6 +35,11 @@
       "resource": "vllm.model-registry.slicegpt-qwen2",
       "scope": "vllm-process",
       "mode": "exclusive"
+    },
+    {
+      "resource": "vllm.model-registry.slicegpt-qwen3-5",
+      "scope": "vllm-process",
+      "mode": "exclusive"
     }
   ],
   "activation": {

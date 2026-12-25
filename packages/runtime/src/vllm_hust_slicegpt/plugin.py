@@ -10,6 +10,7 @@ ENABLED_BUNDLES_ENV = "VLLMHUST_EXT_ENABLED_BUNDLES"
 _MODELS = {
     "SliceGPTLlamaForCausalLM": "vllm_hust_slicegpt.models.llama:SliceGPTLlamaForCausalLM",
     "SliceGPTQwen2ForCausalLM": "vllm_hust_slicegpt.models.qwen2:SliceGPTQwen2ForCausalLM",
+    "SliceGPTQwen3_5ForCausalLM": "vllm_hust_slicegpt.models.qwen3_5:SliceGPTQwen3_5ForCausalLM",
 }
 _lock = RLock()
 _registered_with = None
