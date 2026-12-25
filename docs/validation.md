@@ -81,6 +81,34 @@ A800 CUDA:
 - **CPU test suite**: `CUDA_VISIBLE_DEVICES='' .venv-toolkit/bin/python -m pytest -q`
   now covers 71 passing tests (5 skipped without CUDA/NPU hardware).
 
+## Qwen3.5/3.6/3.8 dense hybrid update — 2026-12-26
+
+Added `SliceGPTQwen3_5ForCausalLM` (`model_type=qwen3_5_text`, sharded
+`slicegpt-artifact/1` support, zero-centered `GemmaRMSNorm (1 + weight)` fusion,
+and streaming `slicegpt-qwen35` CLI for `transformers >= 4.57 / 5.x`):
+
+- **CPU & zero-slice rotational invariance**: verified on synthetic hybrid
+  `Qwen3_5` (Gated DeltaNet + Full Gated Attention) and real `Qwen3.5-0.8B`
+  (24 layers) with full-width logits parity; sharded safetensors seal/verify
+  and clean-wheel lifecycle (`scripts/check_wheel.py`) pass.
+- **NVIDIA A800 CUDA (`vllm 0.29.1.post1.dev298+g3e67bc6b5`, `enforce_eager=True`)**:
+  completed `Qwen3.8-27B` BF16 offline calibration, sharded artifact sealing,
+  serving perplexity parity vs toolkit reference, multi-domain chat-template
+  calibration A/B verification, and Gates 1/2/6 on the pinned host (full
+  quantitative tables and raw JSON receipts belong in the organization benchmark
+  repository per PR #3 custody policy).
+- **Ascend 910B2 NPU host boundary (`vllm g3e67bc6b5` + `vllm-ascend g83a519c8e`)**:
+  probed unmodified dense `Qwen3.8-27B` on single 910B2 and identified two
+  upstream host-pair incompatibilities blocking all GDN/Mamba models on this
+  pinned Ascend build: (1) `AscendMambaManager.get_num_blocks_to_allocate()` in
+  `vllm_ascend/patch/platform/patch_mamba_manager.py` lacks the `prefill_end`
+  keyword argument passed by `vllm g3e67bc6b5` (`kv_cache_coordinator.py:226`);
+  (2) `vllm_ascend/ops/gdn.py:525` passes `None` (`mixed_qkv_non_spec`) into
+  `vllm`'s `rearrange_mixed_qkv()`, raising `TypeError` in `torch.split`.
+  NPU qualification for `SliceGPTQwen3_5ForCausalLM` therefore remains pending a
+  synced `vllm-ascend` host build; `Qwen2.5-14B` and `Llama-2-7B` remain
+  hardware-verified on 910B2.
+
 ## Remaining pending gates
 
 - **Gate 4 (`runtime_effective`)**: A host-owned SliceGPT owning-process execution

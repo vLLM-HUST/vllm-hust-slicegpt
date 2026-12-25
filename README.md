@@ -1,7 +1,7 @@
 # vLLM-HUST SliceGPT
 
-SliceGPT 离线工具链与按需启用的 vLLM 模型插件，包含 Llama 和 Qwen2/Qwen2.5
-实现。作者、上游代码及 legacy PR/commit 见 [PROVENANCE.md](PROVENANCE.md)。
+SliceGPT 离线工具链与按需启用的 vLLM 模型插件，包含 Llama、Qwen2/Qwen2.5
+以及 Qwen3.5/3.6/3.8 稠密混合架构（Gated DeltaNet + Full Attention）实现。作者、上游代码及 legacy PR/commit 见 [PROVENANCE.md](PROVENANCE.md)。
 
 **状态：已完成独立候选宿主上的 CUDA（A800）与昇腾 910B2 `enforce_eager=True` 实机验收（Gate 1/2/3/5/6），尚未集成进 `vllm-hust-engine` R11 集合版。**
 两个 wheel 可独立安装；Runtime 带 ECPA 0.3 静态 Bundle，安装后默认不注册模型。
@@ -24,7 +24,11 @@ Toolkit 和 serving 使用独立环境，避免 Transformers 版本冲突。
 Manifest 固定 public version；入口另检查 commit 后缀，拒绝未知、dirty、
 官方同名版本以及旧宿主内置 SliceGPT 的重复注册。版本匹配不是硬件实测承诺。
 当前运行模式限制为 **TP=1、PP=1、eager、未量化权重**，适用模型为稠密架构的
-Llama 与 Qwen2/Qwen2.5。
+Llama、Qwen2/Qwen2.5 与 Qwen3.5/3.6/3.8（`SliceGPTQwen3_5ForCausalLM`；其中
+Qwen3.5/3.6/3.8 的离线校准转换命令 `slicegpt-qwen35` 需在 `transformers>=4.57` / `5.x`
+环境中执行，已完成 CUDA A800 实机验收；昇腾 910B2 上因固定宿主组合
+`vllm g3e67bc6b5` 与 `vllm-ascend g83a519c8e` 存在上游 Mamba/GDN 接口漂移，原生稠密
+Qwen3.8-27B 亦无法在该宿主组合完成前向推理，需待同步后的 `vllm-ascend` 候选底座再做 NPU 验收）。
 
 与 `vllm-hust-engine` R11 集合版（`2026.11.26.11`，主打 Qwen3.5-35B-A3B BF16 TP2 FULL 图，
 底座固定为 `vllm 0.28.1.post1.dev143+gf18cf803c` 与 `vllm-ascend g74f0c0a27`）的关系：

@@ -63,7 +63,11 @@ def test_enabled_registration_is_lazy_and_idempotent(registry):
     first = dict(registry.models)
     plugin.register()
     assert registry.models == first
-    assert set(first) == {"SliceGPTLlamaForCausalLM", "SliceGPTQwen2ForCausalLM"}
+    assert set(first) == {
+        "SliceGPTLlamaForCausalLM",
+        "SliceGPTQwen2ForCausalLM",
+        "SliceGPTQwen3_5ForCausalLM",
+    }
     assert all(isinstance(value, str) for value in first.values())
 
 

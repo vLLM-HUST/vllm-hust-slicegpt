@@ -19,7 +19,11 @@ import tempfile
 from pathlib import Path
 
 BUNDLE_ID = "org.vllm-hust.slicegpt"
-SLICEGPT_ARCHS = ("SliceGPTQwen2ForCausalLM", "SliceGPTLlamaForCausalLM")
+SLICEGPT_ARCHS = (
+    "SliceGPTQwen2ForCausalLM",
+    "SliceGPTLlamaForCausalLM",
+    "SliceGPTQwen3_5ForCausalLM",
+)
 
 
 def _sha256(path: Path) -> str:
@@ -69,7 +73,15 @@ from vllm.plugins import load_general_plugins
 
 load_general_plugins()
 archs = set(ModelRegistry.get_supported_archs())
-slicegpt_archs = sorted(archs.intersection({"SliceGPTQwen2ForCausalLM", "SliceGPTLlamaForCausalLM"}))
+slicegpt_archs = sorted(
+    archs.intersection(
+        {
+            "SliceGPTQwen2ForCausalLM",
+            "SliceGPTLlamaForCausalLM",
+            "SliceGPTQwen3_5ForCausalLM",
+        }
+    )
+)
 slicegpt_model_mods = sorted(m for m in sys.modules if m.startswith("vllm_hust_slicegpt.models"))
 if slicegpt_archs:
     raise AssertionError(f"Unexpected SliceGPT registration while disabled: {slicegpt_archs}")
@@ -78,7 +90,7 @@ if slicegpt_model_mods:
 
 llm = LLM(
     model=sys.argv[1],
-    skip_tokenizer_init=True,
+    skip_tokenizer_init=False,
     enforce_eager=True,
     tensor_parallel_size=1,
     pipeline_parallel_size=1,
