@@ -94,9 +94,13 @@ and streaming `slicegpt-qwen35` CLI for `transformers >= 4.57 / 5.x`):
 - **NVIDIA A800 CUDA (`vllm 0.29.1.post1.dev298+g3e67bc6b5`, `enforce_eager=True`)**:
   completed `Qwen3.8-27B` BF16 offline calibration, sharded artifact sealing,
   serving perplexity parity vs toolkit reference, multi-domain chat-template
-  calibration A/B verification, and Gates 1/2/6 on the pinned host (full
-  quantitative tables and raw JSON receipts belong in the organization benchmark
-  repository per PR #3 custody policy).
+  calibration A/B verification, and full `scripts/check_serving_gates.py`
+  acceptance (Gates 1, 2, 5a/5b/5c, and all Gate 6 rejections) on the pinned host.
+  - **Trusted evidence archive** (per PR #3 benchmark-only custody policy):
+    `vLLM-HUST/llm-workloads-and-benchmarks` commit
+    `fca6e4f14a50ac90e5b65bd76ce588ea2da4a5db` (PR #890),
+    `reports/slicegpt-qwen38-27b-a800-20261226/README.md` (with `SHA256SUMS`,
+    `manifest.json`, and `verify.py`).
 - **Ascend 910B2 NPU host boundary (`vllm g3e67bc6b5` + `vllm-ascend g83a519c8e`)**:
   probed unmodified dense `Qwen3.8-27B` on single 910B2 and identified two
   upstream host-pair incompatibilities blocking all GDN/Mamba models on this

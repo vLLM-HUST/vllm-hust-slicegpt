@@ -5,7 +5,7 @@ SliceGPT 离线工具链与按需启用的 vLLM 模型插件，包含 Llama、Qw
 
 **状态：已完成独立候选宿主上的 CUDA（A800）与昇腾 910B2 `enforce_eager=True` 实机验收（Gate 1/2/3/5/6），尚未集成进 `vllm-hust-engine` R11 集合版。**
 两个 wheel 可独立安装；Runtime 带 ECPA 0.3 静态 Bundle，安装后默认不注册模型。
-Gate 4 宿主观测点（`runtime_effective`）与图模式（`enforce_eager=False`）仍待推进；定量性能与精度证据按组织托管规则统一存放在 benchmark 仓库，详见 [验证记录](docs/validation.md) 与 [实测报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/2fb7d8905584b06df1098042144107282c8916a8/reports/slicegpt-ascend-910b2-20261206/README.md)。
+Gate 4 宿主观测点（`runtime_effective`）与图模式（`enforce_eager=False`）仍待推进；定量性能与精度证据按组织托管规则统一存放在 benchmark 仓库，详见 [验证记录](docs/validation.md)、[910B2/A800 Qwen2/Llama 实测报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/2fb7d8905584b06df1098042144107282c8916a8/reports/slicegpt-ascend-910b2-20261206/README.md) 与 [A800 Qwen3.8-27B 实测报告](https://github.com/vLLM-HUST/llm-workloads-and-benchmarks/blob/fca6e4f14a50ac90e5b65bd76ce588ea2da4a5db/reports/slicegpt-qwen38-27b-a800-20261226/README.md)。
 
 ## 包与兼容边界
 
